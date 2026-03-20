@@ -11,18 +11,56 @@ export interface TextChunk {
   tokenCount: number;
 }
 
-const CHAPTER_PATTERNS = [
-  /^(chapter\s+\d+[\s:\-–—]+.{0,80})/im,
-  /^(unit\s+\d+[\s:\-–—]+.{0,80})/im,
-  /^(\d+\.\s+[A-Z].{0,80})/m,
-  /^(CHAPTER\s+[IVXLCDM\d]+[\s:\-–—]+.{0,80})/im,
+// Patterns that indicate exercise/question content to de-prioritize
+const EXERCISE_PATTERNS = [
+  /^exercise\s+\d+/i,
+  /^try\s+these/i,
+  /^think,\s*discuss/i,
+  /^do\s+this/i,
+  /^\d+\.\s+find\s+the/i,
+  /^\d+\.\s+solve/i,
+  /^\d+\.\s+calculate/i,
+  /^fill\s+in\s+the\s+blanks/i,
+  /^true\s+or\s+false/i,
 ];
+
+const CHAPTER_PATTERNS = [
+  /^chapter\s+\d+[\s:\-–—]+(.{0,80})/i,
+  /^unit\s+\d+[\s:\-–—]+(.{0,80})/i,
+  /^\d+\.\s+[A-Z][a-zA-Z\s]{3,60}$/m,
+  /^CHAPTER\s+[IVXLCDM\d]+[\s:\-–—]+(.{0,80})/i,
+];
+
+// Patterns that indicate this is theory/explanation content
+const THEORY_PATTERNS = [
+  /we know that/i,
+  /is defined as/i,
+  /is called/i,
+  /for example/i,
+  /let us/i,
+  /recall that/i,
+  /note that/i,
+  /therefore/i,
+  /thus/i,
+  /hence/i,
+  /property/i,
+  /definition/i,
+];
+
+function isExerciseContent(text: string): boolean {
+  const firstLine = text.split('\n')[0].trim();
+  return EXERCISE_PATTERNS.some(p => p.test(firstLine));
+}
+
+function isTheoryContent(text: string): boolean {
+  return THEORY_PATTERNS.some(p => p.test(text));
+}
 
 function detectChapterHeading(line: string): string | null {
   const trimmed = line.trim();
   for (const pattern of CHAPTER_PATTERNS) {
     const match = trimmed.match(pattern);
-    if (match) return match[1].trim();
+    if (match) return trimmed.slice(0, 80);
   }
   return null;
 }
@@ -52,7 +90,6 @@ export function chunkText(
     chapters.push(currentChapter);
   }
 
-  // If no chapters were detected, treat whole text as one chapter
   if (chapters.length === 0) {
     chapters.push({ title: 'Full Text', num: 1, content: text });
   }
@@ -63,12 +100,21 @@ export function chunkText(
     const paragraphs = chapter.content
       .split(/\n\s*\n/)
       .map(p => p.trim())
-      .filter(p => p.length > 30);
+      .filter(p => p.length > 40);
+
+    const theoryParas = paragraphs.filter(p => !isExerciseContent(p));
+    const exerciseParas = paragraphs.filter(p => isExerciseContent(p));
+
+    const allParas = [
+      ...theoryParas,
+      ...exerciseParas,
+    ];
 
     let currentChunk = '';
 
-    for (const para of paragraphs) {
+    for (const para of allParas) {
       const combined = currentChunk ? currentChunk + '\n\n' + para : para;
+
       if (estimateTokens(combined) <= maxTokens) {
         currentChunk = combined;
       } else {
@@ -80,7 +126,7 @@ export function chunkText(
             tokenCount: estimateTokens(currentChunk),
           });
         }
-        // If single paragraph is too long, split by sentences
+
         if (estimateTokens(para) > maxTokens) {
           const sentences = para.match(/[^.!?]+[.!?]+/g) ?? [para];
           let sentChunk = '';
