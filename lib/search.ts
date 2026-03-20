@@ -46,7 +46,7 @@ export async function buildPrunedContext(
     .join('\n\n---\n\n');
 
   const contextTokens = (chunks as Chunk[]).reduce((sum, c) => sum + (c.token_count ?? 0), 0);
-  const sourceChapters = [...new Set((chunks as Chunk[]).map(c => c.chapter_title).filter(Boolean))];
+ const sourceChapters = Array.from(new Set((chunks as Chunk[]).map(c => c.chapter_title).filter(Boolean)));
 
   const systemPrompt = `You are a curriculum-aligned tutor for ${boardCode} Grade ${grade} ${subject}.
 Answer ONLY using the provided textbook excerpts below.
